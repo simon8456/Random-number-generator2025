@@ -17,30 +17,37 @@ jobs:
       run:
         working-directory: ai-pomocnik
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
-
-      - uses: gradle/actions/setup-gradle@v4
-
+      # Android SDK je na ubuntu-latest předinstalovaný (proměnná ANDROID_HOME).
       - name: Sestavit APK
         run: |
+          set -o pipefail
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          if ! ./gradlew --no-daemon --stacktrace assembleDebug 2>&1 | tee build.log; then
+            # Konec logu jako anotace, aby byla chyba vidět i bez přístupu k logům.
+            tail -n 40 build.log | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
           cp app/build/outputs/apk/debug/app-debug.apk AI-Pomocnik.apk
 
       - name: Zveřejnit jako Release (ke stažení z mobilu)
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ai-pomocnik-${{ github.run_number }}
-          name: AI Pomocník (sestavení ${{ github.run_number }})
-          target_commitish: ${{ github.sha }}
-          make_latest: true
-          body: |
-            Stáhni **AI-Pomocnik.apk** níže a otevři ho v telefonu.
-          files: ai-pomocnik/AI-Pomocnik.apk
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          TAG="ai-pomocnik-${{ github.run_number }}"
+          if ! gh release create "$TAG" AI-Pomocnik.apk \
+                --repo "${{ github.repository }}" \
+                --target "${{ github.sha }}" \
+                --title "AI Pomocník (sestavení ${{ github.run_number }})" \
+                --notes "Stáhni AI-Pomocnik.apk níže a otevři ho v telefonu." \
+                --latest 2>&1 | tee release.log; then
+            while IFS= read -r line; do echo "::error::$line"; done < release.log
+            exit 1
+          fi
