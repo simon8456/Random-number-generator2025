@@ -18,18 +18,22 @@ import com.anthropic.models.beta.messages.BetaStopReason
 import com.anthropic.models.beta.messages.BetaThinkingConfigAdaptive
 import com.anthropic.models.beta.messages.MessageCreateParams
 
+/** Výsledek jednoho dotazu: text pro oznámení, zda jde o chybu, a spotřeba (pokud API odpovědělo). */
+data class Reply(val text: String, val isError: Boolean, val usage: UsageEntry?)
+
 object Claude {
-    private const val MODEL = "claude-sonnet-5-5"
+    const val MODEL = "claude-sonnet-5-5"
 
     /**
-     * Pošle snímek (JPEG) + prompt Claudovi a vrátí text odpovědi.
+     * Pošle snímek (JPEG) + prompt Claudovi.
      * Když jpeg == null, pošle jen text (používá tlačítko "Vyzkoušet").
-     * Při chybě vrátí srozumitelnou hlášku místo vyhození výjimky.
+     * Chyby nevyhazuje – vrátí je jako Reply s isError = true.
      */
-    fun ask(apiKey: String, prompt: String, jpeg: ByteArray?): String {
-        if (apiKey.isBlank()) return "Chybí API klíč – otevři aplikaci AI Pomocník a vlož ho."
+    fun ask(apiKey: String, prompt: String, jpeg: ByteArray?): Reply {
+        if (apiKey.isBlank()) return error("Chybí API klíč – otevři aplikaci AI Pomocník a vlož ho.")
 
         val client = AnthropicOkHttpClient.builder().apiKey(apiKey).build()
+        val started = System.currentTimeMillis()
         try {
             val content = buildList {
                 if (jpeg != null) {
@@ -62,31 +66,45 @@ object Claude {
 
             val response = client.beta().messages().create(params)
 
+            val u = response.usage()
+            val usage = UsageEntry(
+                time = System.currentTimeMillis(),
+                model = response.model().asString(),
+                withImage = jpeg != null,
+                inputTokens = u.inputTokens(),
+                cacheReadTokens = u.cacheReadInputTokens().orElse(0L),
+                cacheWriteTokens = u.cacheCreationInputTokens().orElse(0L),
+                outputTokens = u.outputTokens(),
+                durationMs = System.currentTimeMillis() - started,
+            )
+
             if (response.stopReason().orElse(null) == BetaStopReason.REFUSAL) {
-                return "Claude odmítl odpovědět."
+                return Reply("Claude odmítl odpovědět.", true, usage)
             }
             val text = response.content()
                 .mapNotNull { it.text().orElse(null)?.text() }
                 .joinToString("\n")
                 .trim()
-            return text.ifEmpty { "Prázdná odpověď." }
+            return if (text.isEmpty()) Reply("Prázdná odpověď.", true, usage) else Reply(text, false, usage)
         } catch (e: UnauthorizedException) {
-            return "Neplatný API klíč."
+            return error("Neplatný API klíč.")
         } catch (e: PermissionDeniedException) {
-            return "API klíč nemá oprávnění: ${e.message}"
+            return error("API klíč nemá oprávnění: ${e.message}")
         } catch (e: RateLimitException) {
-            return "Moc požadavků najednou, zkus to za chvíli."
+            return error("Moc požadavků najednou, zkus to za chvíli.")
         } catch (e: OverloadedException) {
-            return "Claude je teď přetížený, zkus to za chvíli."
+            return error("Claude je teď přetížený, zkus to za chvíli.")
         } catch (e: BadRequestException) {
             // Sem spadá i "credit balance is too low" (došel kredit).
-            return "Chyba požadavku: ${e.message}"
+            return error("Chyba požadavku: ${e.message}")
         } catch (e: AnthropicServiceException) {
-            return "Chyba API (${e.statusCode()}): ${e.message}"
+            return error("Chyba API (${e.statusCode()}): ${e.message}")
         } catch (e: AnthropicIoException) {
-            return "Nejde se připojit k internetu / k API."
+            return error("Nejde se připojit k internetu / k API.")
         } finally {
             client.close()
         }
     }
+
+    private fun error(text: String) = Reply(text, true, null)
 }

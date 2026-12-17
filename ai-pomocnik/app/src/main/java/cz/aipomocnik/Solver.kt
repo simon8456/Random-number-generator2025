@@ -13,12 +13,13 @@ object Solver {
         val app = ctx.applicationContext
         Notifier.thinking(app)
         App.worker.execute {
-            val result = try {
+            val reply = try {
                 Claude.ask(Settings.apiKey(app), promptOverride ?: Settings.prompt(app), jpeg)
             } catch (e: Throwable) {
-                "Neočekávaná chyba: ${e.javaClass.simpleName}: ${e.message}"
+                Reply("Neočekávaná chyba: ${e.javaClass.simpleName}: ${e.message}", true, null)
             }
-            Notifier.answer(app, result)
+            reply.usage?.let { UsageLog.add(app, it) }
+            Notifier.answer(app, reply)
         }
     }
 }

@@ -47,7 +47,7 @@ class AssistSession(context: Context) : VoiceInteractionSession(context) {
         if (handled) return
         handled = true
         if (error != null) {
-            Notifier.answer(context, error)
+            Notifier.answer(context, Reply(error, true, null))
         } else {
             Solver.solve(context, jpeg!!)
         }

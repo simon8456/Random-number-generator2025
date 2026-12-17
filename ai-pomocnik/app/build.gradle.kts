@@ -11,8 +11,8 @@ android {
         applicationId = "cz.aipomocnik"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
     }
 
     signingConfigs {
@@ -60,4 +60,5 @@ kotlin {
 dependencies {
     implementation("com.anthropic:anthropic-java:3.24.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    testImplementation("junit:junit:4.13.2")
 }
